@@ -52,7 +52,10 @@ function App(){
 }
 
 function Login({onLogin}){
- const [email,setEmail]=useState("admin@yogametrix.in"),[password,setPassword]=useState("Admin@123"),[busy,setBusy]=useState(false),[error,setError]=useState("");
+const [email, setEmail] = useState("");
+const [password, setPassword] = useState("");
+const [busy, setBusy] = useState(false);
+const [error, setError] = useState("");
  const nav=useNavigate();
  async function submit(e){e.preventDefault();setBusy(true);setError("");try{const d=await api("/auth/login",{method:"POST",body:JSON.stringify({email,password})});localStorage.setItem("ym_token",d.token);localStorage.setItem("ym_user",JSON.stringify(d.user));onLogin(d.user);nav("/");}catch(err){setError(err.message)}finally{setBusy(false)}}
  return <div className="login-page"><div className="login-art"><div className="art-glow"/><img src={logo}/><div className="art-copy"><span className="eyebrow">TNPQRYTWA • DIGITAL PLATFORM</span><h1>Precision in<br/><em>Every Asana.</em></h1><p>One connected platform for competitions, judging and performance.</p><div className="art-points"><span><CheckCircle2/> Accurate scoring</span><span><Zap/> Fast live updates</span><span><ShieldCheck/> Trusted workflows</span></div></div></div><div className="login-panel"><div className="login-box"><img className="login-logo" src={logo}/><span className="eyebrow">WELCOME BACK</span><h2>Sign in to YOGAMETRIX</h2><p className="muted">Access your competition workspace.</p><form onSubmit={submit}><label>Email address</label><input type="email" value={email} onChange={e=>setEmail(e.target.value)} required/><label>Password</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} required/>{error&&<div className="error">{error}</div>}<button className="btn primary full" disabled={busy}>{busy?"Signing in…":"Sign in"} <ChevronRight size={17}/></button></form><div className="public-login-links"><a href="/scoreboard">Live scoreboard</a><a href="/public-results">Check public results</a><a href="/public-feedback">Send feedback</a></div><small className="copyright">© {new Date().getFullYear()} TNPQRYTWA · YOGAMETRIX</small></div></div></div>
@@ -104,53 +107,101 @@ function PublicScoreboardPage(){
  </div>;
 }
 function Scoreboard(){
- const [events,setEvents]=useState([]),[event,setEvent]=useState(""),[rows,setRows]=useState([]),[connected,setConnected]=useState(false),[error,setError]=useState("");
- useEffect(()=>{
-   api("/public/competitions").then(d=>{setEvents(d);if(d[0])setEvent(d[0]._id)}).catch(e=>setError(e.message));
- },[]);
- useEffect(()=>{
-   if(!event)return;
-   let active=true;
-   const socket=io(API.replace(/\/api$/,""),{transports:["websocket","polling"]});
-   socket.on("connect",()=>{setConnected(true);socket.emit("competition:join",event)});
-   socket.on("disconnect",()=>setConnected(false));
-   const load=()=>api(`/scoreboard/${event}`).then(d=>{if(active){setRows(d);setError("")}}).catch(e=>{if(active)setError(e.message)});
-   socket.on("score:approved",load);socket.on("result:published",load);socket.on("score:update",load);
-   load();
-   const timer=setInterval(load,15000);
-   return()=>{active=false;clearInterval(timer);socket.emit("competition:leave",event);socket.disconnect()};
- },[event]);
- const ranked=useMemo(()=>{
-   const groups=rows.reduce((acc,r)=>{
-     const id=r.participant?._id||"unknown";
-     if(!acc[id])acc[id]={participant:r.participant,items:[],total:0};
-     acc[id].items.push(r);acc[id].total+=Number(r.total||0);return acc;
-   },{});
-   return Object.values(groups).map(g=>({...g,items:g.items.sort((x,y)=>(x.asana?.sequence||0)-(y.asana?.sequence||0))}))
-     .sort((x,y)=>y.total-x.total);
- },[rows]);
- return <>
-   <PageTitle eyebrow="LIVE DISPLAY" title="Live Scoreboard" sub="Published asana scores, judge-wise marks and cumulative participant totals." action={<span className={`connection ${connected?"connected":""}`}><i/>{connected?"Live connection":"Auto-refreshing"}</span>}/>
-   <div className="scoreboard-hero"><div><span className="eyebrow light">YOGAMETRIX • OFFICIAL RESULTS</span><h2>Every effort.<br/><em>Every score.</em></h2><p>Judge-wise transparency and cumulative scoring.</p></div><Trophy size={78}/></div>
-   <div className="panel">
-     <div className="panel-head"><div><h3>Competition results</h3><p>Only approved and published results are shown.</p></div><select className="compact-select" value={event} onChange={e=>setEvent(e.target.value)}><option value="">Select competition</option>{events.map(x=><option key={x._id} value={x._id}>{x.name}</option>)}</select></div>
-     {error&&<div className="error">{error}</div>}
-     {!ranked.length?<Empty text="No published scores are available for this competition yet."/>:
-       <div className="scoreboard-participants">{ranked.map((group,index)=><section className="scoreboard-participant" key={group.participant?._id||index}>
-         <div className="scoreboard-participant-head">
-           <div><span className="rank-label">RANK {index+1}</span><h3>{group.participant?.fullName||"Participant"}</h3><p>Chest No. {group.participant?.chestNumber||"—"} · {group.participant?.ageGroup||"Age group not set"} · {group.items.length} asana(s)</p></div>
-           <div className="scoreboard-grand-total"><small>Cumulative total</small><strong>{group.total.toFixed(2)}</strong></div>
-         </div>
-         <div className="table-wrap"><table><thead><tr><th>Asana</th><th>Judge-wise marks</th><th>Final asana score</th></tr></thead><tbody>
-           {group.items.map(r=><tr key={r._id}><td><b>{r.asana?.name||"Asana"}</b><small className="cell-sub">Sequence {r.asana?.sequence??"—"}</small></td>
-             <td><div className="judge-mark-list">{(r.judgeScores||[]).map((j,i)=><span className={`judge-mark ${j.included?"included":"excluded"}`} key={j.judgeId||i}><b>{j.judgeName}</b><strong>{Number(j.marks).toFixed(2)}</strong><small>{j.excludedAs?`Excluded · ${j.excludedAs}`:"Included"}</small></span>)}</div></td>
-             <td><span className="score-pill">{Number(r.total||0).toFixed(2)}</span></td></tr>)}
-         </tbody></table></div>
-       </section>)}</div>
-     }
-   </div>
- </>;
+  const [events,setEvents]=useState([]),[event,setEvent]=useState(""),[rows,setRows]=useState([]),[connected,setConnected]=useState(false),[error,setError]=useState(""),[currentAsana,setCurrentAsana]=useState("");
+  useEffect(()=>{
+    api("/public/competitions").then(d=>{setEvents(d);if(d[0])setEvent(d[0]._id)}).catch(e=>setError(e.message));
+  },[]);
+  useEffect(()=>{
+    if(!event)return;
+    let active=true;
+    const socket=io(API.replace(/\/api$/,""),{transports:["websocket","polling"]});
+    socket.on("connect",()=>{setConnected(true);socket.emit("competition:join",event)});
+    socket.on("disconnect",()=>setConnected(false));
+    const load=()=>api(`/scoreboard/${event}`).then(d=>{if(active){setRows(d);setError("")}}).catch(e=>{if(active)setError(e.message)});
+    socket.on("score:approved",load);socket.on("result:published",load);socket.on("score:update",load);
+    load();
+    const timer=setInterval(load,15000);
+    return()=>{active=false;clearInterval(timer);socket.emit("competition:leave",event);socket.disconnect()};
+  },[event]);
+
+  const grouped=useMemo(()=>{
+    const map={};
+    rows.forEach(r=>{
+      const pid=r.participant?._id||"unknown";
+      if(!map[pid])map[pid]={participant:r.participant,items:[]};
+      map[pid].items.push(r);
+    });
+    return Object.values(map).map(g=>{
+      g.items.sort((a,b)=>(Number(a.asana?.sequence)||0)-(Number(b.asana?.sequence)||0));
+      g.total=g.items.reduce((sum,r)=>sum+Number(r.total||0),0);
+      return g;
+    });
+  },[rows]);
+
+  const asanas=useMemo(()=>{
+    const map={};
+    rows.forEach(r=>{
+      const id=r.asana?._id||r.asana?.name;
+      if(id&&!map[id])map[id]=r.asana;
+    });
+    return Object.values(map).sort((a,b)=>(Number(a.sequence)||0)-(Number(b.sequence)||0));
+  },[rows]);
+  useEffect(()=>{
+    if(!asanas.length){setCurrentAsana("");return;}
+    if(!currentAsana||!asanas.some(a=>(a._id||a.name)===currentAsana)){
+      const latest=asanas[asanas.length-1];setCurrentAsana(latest?latest._id||latest.name:"");
+    }
+  },[asanas,currentAsana]);
+
+  const selectedAsana=asanas.find(a=>(a._id||a.name)===currentAsana)||asanas[asanas.length-1];
+  const currentRows=useMemo(()=>{
+    if(!selectedAsana)return [];
+    return rows.filter(r=>(r.asana?._id||r.asana?.name)===(selectedAsana._id||selectedAsana.name));
+  },[rows,selectedAsana]);
+  const currentRanked=useMemo(()=>currentRows.slice().sort((a,b)=>Number(b.total||0)-Number(a.total||0)),[currentRows]);
+  const ranked=useMemo(()=>grouped.slice().sort((a,b)=>b.total-a.total),[grouped]);
+  const scoreFor=(group,asana)=>group.items.find(r=>(r.asana?._id||r.asana?.name)===(asana._id||asana.name));
+  return <>
+    <PageTitle eyebrow="LIVE DISPLAY" title="Live Scoreboard" sub="Live judge marks for the selected asana and cumulative participant leaderboard." action={<span className={`connection ${connected?"connected":""}`}><i/>{connected?"Live connection":"Auto-refreshing"}</span>}/>
+    <div className="panel scoreboard-panel">
+      <div className="panel-head"><div><h3>Competition results</h3><p>Only approved and published results are shown.</p></div><select className="compact-select" value={event} onChange={e=>{setEvent(e.target.value);setCurrentAsana("")}}><option value="">Select competition</option>{events.map(x=><option key={x._id} value={x._id}>{x.name}</option>)}</select></div>
+      {error&&<div className="error">{error}</div>}
+      {!rows.length?<Empty text="No published scores are available for this competition yet."/>:<>
+        <section className="live-asana-section">
+          <div className="live-score-title"><div><span className="rank-label">CURRENT ASANA · LIVE JUDGE SCORES</span><h3>{selectedAsana?.name||"Published asana"}</h3></div><select className="compact-select" value={currentAsana} onChange={e=>setCurrentAsana(e.target.value)}>{asanas.map(a=><option key={a._id||a.name} value={a._id||a.name}>Asana {a.sequence||""} · {a.name}</option>)}</select></div>
+          {!currentRanked.length?<Empty text="No published score for this asana yet."/>:<div className="table-wrap"><table className="yoga-score-table"><thead><tr><th>Chest No.</th><th>Participant</th><th>Group</th><th>Judge-wise marks</th><th>Asana score</th></tr></thead><tbody>{currentRanked.map((r,i)=><tr key={r._id||i}><td><b>{r.participant?.chestNumber||"—"}</b></td><td><b>{r.participant?.fullName||"Participant"}</b></td><td>{r.participant?.ageGroup||"—"}</td><td><div className="judge-mark-list">{(r.judgeScores||[]).map((j,ji)=><span className={`judge-mark ${j.included?"included":"excluded"}`} key={j.judgeId||ji}><b>{j.judgeName||`Judge ${ji+1}`}</b><strong>{Number(j.marks||0).toFixed(2)}</strong><small>{j.excludedAs?`Excluded · ${j.excludedAs}`:"Included"}</small></span>)}</div></td><td><span className="score-pill">{Number(r.total||0).toFixed(2)}</span></td></tr>)}</tbody></table></div>}
+        </section>
+        <section className="live-leaderboard-section">
+          <div className="panel-head"><div><h3>Overall leaderboard</h3><p>Asana scores are added as they are published. Unpublished asanas remain blank.</p></div><span className="tag">{ranked.length} participants</span></div>
+          <div className="table-wrap leaderboard-wrap"><table className="yoga-leaderboard-table"><thead><tr><th>Rank</th><th>Chest No.</th><th>Participant</th><th>Group</th>{asanas.map((a,asanaIndex)=><th key={a._id||a.name}>A{asanaIndex+1}</th>)}<th className="grand-total-heading">Total</th></tr></thead><tbody>{ranked.map((g,index)=><tr key={g.participant?._id||index}><td><span className="leader-rank">{index+1}</span></td><td>{g.participant?.chestNumber||"—"}</td><td><b>{g.participant?.fullName||"Participant"}</b></td><td>{g.participant?.ageGroup||"—"}</td>{asanas.map(a=>{const r=scoreFor(g,a);return <td key={a._id||a.name}>{r?<span className="asana-total-cell">{Number(r.total||0).toFixed(2)}</span>:<span className="score-pending">—</span>}</td>})}<td><strong className="leader-total">{g.total.toFixed(2)}</strong></td></tr>)}</tbody></table></div>
+        </section>
+      </>}
+    </div>
+    <style>{`
+      .scoreboard-panel{overflow:hidden}
+      .live-asana-section,.live-leaderboard-section{padding:16px 0 4px}
+      .live-leaderboard-section{margin-top:18px;border-top:1px solid var(--border,#e5eaf0);padding-top:18px}
+      .live-score-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}
+      .live-score-title h3{margin:5px 0 0;font-size:20px}
+      .yoga-score-table,.yoga-leaderboard-table{width:100%;border-collapse:collapse;white-space:nowrap}
+      .yoga-score-table th,.yoga-leaderboard-table th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted,#748398);background:var(--surface-soft,#f7f9fb);padding:11px 10px;text-align:left}
+      .yoga-score-table td,.yoga-leaderboard-table td{padding:10px;border-bottom:1px solid var(--border,#e7edf2);font-size:13px;vertical-align:middle}
+      .yoga-score-table tbody tr:last-child td,.yoga-leaderboard-table tbody tr:last-child td{border-bottom:0}
+      .yoga-score-table .judge-mark-list{display:flex;gap:7px;flex-wrap:wrap}
+      .yoga-score-table .judge-mark{min-width:82px}
+      .leaderboard-wrap{max-height:68vh;overflow:auto}
+      .yoga-leaderboard-table th{position:sticky;top:0;z-index:2}
+      .yoga-leaderboard-table th:first-child,.yoga-leaderboard-table td:first-child{position:sticky;left:0;z-index:3;background:var(--surface,#fff)}
+      .leader-rank{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:26px;border-radius:50%;font-weight:800;background:var(--surface-soft,#f1f5f9)}
+      .asana-total-cell{display:inline-block;padding:5px 8px;border-radius:7px;background:#eaf7ef;color:#16834a;font-weight:700;font-size:12px}
+      .score-pending{color:#9aa6b5}
+      .grand-total-heading{text-align:right!important}
+      .leader-total{display:inline-block;background:#e6f5ee;color:#08784a;padding:7px 10px;border-radius:8px;min-width:62px;text-align:right}
+      @media(max-width:760px){.live-score-title{align-items:flex-start;flex-direction:column}.leaderboard-wrap{max-height:60vh}.yoga-score-table td,.yoga-leaderboard-table td{padding:8px}}
+    `}</style>
+  </>;
 }
+
 function Results({user}){
  const [rows,setRows]=useState([]),[events,setEvents]=useState([]),[event,setEvent]=useState(""),[message,setMessage]=useState("");
  const load=()=>api(`/results${event?`?competition=${event}`:""}`).then(setRows).catch(e=>setMessage(e.message));
